@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小行星撞擊效應估算 Asteroid Impact</title>
+<style>
+:root{--bg:#140d08;--card:#241a12;--card2:#1a120c;--ink:#fff2e6;--mut:#c9a98c;--acc:#ffb347;--acc2:#6ee7ff;--bad:#ff7b7b;--line:#4a3520}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#5e3410,transparent),var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}h1{margin:.2em 0;font-size:clamp(1.6rem,5vw,2.5rem)}h2{font-size:1.15rem;margin:.2em 0 .6em;color:var(--acc)}
+.sub{color:var(--mut)}.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:820px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:16px}
+label{display:block;margin:12px 0 4px;font-weight:600}input[type=range]{width:100%;accent-color:var(--acc)}select{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:#160e08;color:var(--ink)}
+button{background:#3d2812;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer;font-size:.95rem}button:hover,button.on{background:var(--acc);color:#2a1600;font-weight:700}
+canvas{width:100%;height:auto;background:#0d0805;border:1px solid var(--line);border-radius:10px;display:block}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px}.kv b{color:var(--acc);text-align:right;font-variant-numeric:tabular-nums}.kv span{color:var(--mut)}
+.note{font-size:.9rem;color:var(--mut);border-left:3px solid var(--acc);padding:6px 10px;background:#ffffff10;border-radius:0 8px 8px 0}
+.alert{border-left-color:var(--bad);color:#ffd9d9}code{color:var(--acc2)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--acc2)}
+footer{color:var(--mut);font-size:.88rem}
+</style>
+</head>
+<body>
+<header>
+<h1>☄️ 小行星撞擊效應估算</h1>
+<p class="sub">輸入撞擊體大小、密度、速度與角度，粗估動能、隕石坑尺寸、地震規模，以及海洋撞擊的海嘯波高隨距離衰減。</p>
+<p class="note alert">⚠️ <b>粗略估計、教學模型：</b>所有效應數字都是簡化縮放公式的<b>量級估計</b>，真實結果取決於地質、角度、地形、大氣與許多未建模因素，可差數倍甚至一個量級。本頁不是災害預測、防災或任何專業評估工具，請勿用於決策。</p>
+<div id="presets"></div>
+</header>
+<main class="grid">
+<section class="card">
+<h2>🎛️ 撞擊體參數</h2>
+<label>直徑 D（對數滑桿）：<span id="dVal"></span></label>
+<input id="dSlider" type="range" min="0" max="4.3" step="0.01" value="2">
+<label>密度 ρ（kg/m³）：<span id="rhoVal"></span></label>
+<input id="rhoSlider" type="range" min="500" max="8000" step="50" value="3000">
+<label>撞擊速度 v（km/s）：<span id="vVal"></span></label>
+<input id="vSlider" type="range" min="5" max="72" step="0.5" value="20">
+<label>撞擊角度（與地面夾角，90°=垂直）：<span id="angVal"></span></label>
+<input id="angSlider" type="range" min="5" max="90" step="1" value="45">
+<label>撞擊地點</label>
+<select id="targetSel"><option value="land">陸地（岩石靶體 ρ≈2,500 kg/m³）</option>
+<option value="ocean">海洋（水深可調，見下）</option></select>
+<label>海洋水深（m，僅海洋模式）：<span id="depthVal"></span></label>
+<input id="depthSlider" type="range" min="100" max="6000" step="100" value="4000">
+<p class="note">典型速度：地球逃逸速度下限 11.2 km/s，多數近地小行星約 15–25 km/s，逆行彗星可達約 72 km/s。密度：冰質約 1,000、石質約 3,000、鐵質約 7,800 kg/m³。</p>
+</section>
+
+<section class="card">
+<h2>💥 能量與隕石坑（粗估）</h2>
+<div class="kv">
+<span>撞擊體質量</span><b id="rMass"></b>
+<span>動能 E = ½mv²</span><b id="rEnergyJ"></b>
+<span>動能（百萬噸 TNT）</span><b id="rMt"></b>
+<span>相當於廣島原子彈（約 15 kt）</span><b id="rHiro"></b>
+<span>瞬時坑直徑（transient）</span><b id="rTransient"></b>
+<span>最終坑緣直徑（估計）</span><b id="rFinal"></b>
+<span>瞬時坑深度 ≈ D<sub>tc</sub>/3</span><b id="rDepth"></b>
+<span>地震規模 M<sub>w</sub>（估計）</span><b id="rQuake"></b>
+<span>火球半徑（粗估）</span><b id="rFireball"></b>
+</div>
+<p class="note" id="airburstNote"></p>
+<p class="note">隕石坑用 Collins 等人的 π-縮放近似：D<sub>tc</sub>=1.161(ρ<sub>i</sub>/ρ<sub>t</sub>)<sup>1/3</sup>D<sup>0.78</sup>v<sup>0.44</sup>g<sup>−0.22</sup>sin<sup>1/3</sup>θ，再以簡單／複雜坑修正得最終直徑。地震規模用 M≈0.67·log₁₀E−5.87 的經驗式。皆為<b>近似</b>。</p>
+</section>
+
+<section class="card wide">
+<h2>🕳️ 隕石坑剖面（示意，未依比例）</h2>
+<canvas id="crater" width="960" height="360"></canvas>
+<p class="note">剖面為教學示意：坑緣隆起、坑底熔融層與中央隆起（複雜坑）皆未依真實比例繪製；小撞擊體多半在大氣中爆炸（空爆），根本不會形成隕石坑。</p>
+</section>
+
+<section class="card">
+<h2>🌊 海洋撞擊：海嘯波高 vs 距離（粗估）</h2>
+<canvas id="tsunami" width="640" height="380"></canvas>
+<table><thead><tr><th>距撞擊點</th><th>波高估計（深海）</th></tr></thead><tbody id="tsunamiTable"></tbody></table>
+<p class="note">玩具模型：源區波高 H₀=min(水深, 0.1·D<sub>tc</sub>)，之後 H(r)=H₀·(r₀/r)（r₀=D<sub>tc</sub>/2）衰減。真實海嘯受水深地形、折射與海岸放大（溯上 run-up 可達深海波高數倍）影響極大；此圖僅示意衰減趨勢，<b>不是</b>海嘯預報。陸地模式下此圖以假設海洋撞擊計算，僅供比較。</p>
+</section>
+
+<section class="card">
+<h2>📊 與著名事件比較（能量，對數）</h2>
+<canvas id="compare" width="640" height="380"></canvas>
+<table><thead><tr><th>事件</th><th>直徑約值</th><th>能量約值</th><th>結果</th></tr></thead><tbody id="eventTable"></tbody></table>
+<p class="note">事件參數為文獻常見約值，不同研究估計可差數倍。點選上方預設可把參數載入模型，與已知結果對照——模型與真實值的差距正說明估計的不確定性。</p>
+</section>
+</main>
+<footer>
+<p><b>免責聲明 Disclaimer：</b>本網站為非營利教育／資訊用途，所有撞擊效應皆為簡化模型的粗略量級估計，不構成災害預測、防災規劃或任何專業建議。近地天體監測資訊請參閱 NASA CNEOS、ESA NEOCC 等官方機構。</p>
+</footer>
+<script>
+"use strict";
+const G_EARTH=9.81, JOULE_PER_MT=4.184e15, HIROSHIMA_J=15e3*4.184e12;
+const EVENTS=[
+ {id:"chelyabinsk",name:"車里雅賓斯克 2013",D:20,rho:3300,v:19,angle:18,target:"land",energyMt:0.5,result:"高空爆炸，衝擊波傷約 1,500 人，無隕石坑"},
+ {id:"tunguska",name:"通古斯 1908",D:60,rho:2700,v:15,angle:35,target:"land",energyMt:15,result:"空爆夷平約 2,000 km² 森林，無隕石坑"},
+ {id:"barringer",name:"巴林傑坑（亞利桑那）",D:50,rho:7800,v:12.8,angle:80,target:"land",energyMt:10,result:"鐵質撞擊體形成約 1.2 km 隕石坑"},
+ {id:"chicxulub",name:"希克蘇魯伯（恐龍滅絕）",D:10000,rho:3000,v:20,angle:60,target:"ocean",energyMt:1e8,result:"約 180–200 km 坑，全球生態災變"}
+];
+const state={D:100,rho:3000,v:20,angle:45,target:"land",oceanDepth:4000,preset:null};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+function massKg(D,rho){return Math.PI/6*rho*Math.pow(D,3)}
+function kineticJ(D,rho,vKms){const v=vKms*1000;return 0.5*massKg(D,rho)*v*v}
+function megatons(J){return J/JOULE_PER_MT}
+function transientCraterM(D,rho,vKms,angleDeg,targetRho){
+ const rt=targetRho||2500, s=Math.sin(clamp(angleDeg,1,90)*Math.PI/180);
+ return 1.161*Math.pow(rho/rt,1/3)*Math.pow(D,0.78)*Math.pow(vKms*1000,0.44)*Math.pow(G_EARTH,-0.22)*Math.pow(s,1/3);}
+function finalCraterM(Dtc){const km=Dtc/1000;
+ if(km<3.2)return 1.25*Dtc;                       // simple crater
+ return 1000*1.17*Math.pow(km,1.13)/Math.pow(3.2,0.13);} // complex crater (Collins et al. approx)
+function seismicMw(J){return J>0?0.67*Math.log10(J)-5.87:0}
+function fireballKm(J){const kt=J/4.184e12;return 0.002*Math.pow(Math.max(kt,0),0.4)} // rough nuclear-scaling toy
+function airburstLikely(D,rho){return D<60&&rho<5000} // small stony bodies usually disrupt in atmosphere (rough rule)
+function tsunamiHeightM(distKm,D,rho,vKms,angleDeg,oceanDepth){
+ const Dtc=transientCraterM(D,rho,vKms,angleDeg,1000);
+ const H0=Math.min(oceanDepth,0.1*Dtc), r0=Math.max(Dtc/2/1000,0.001);
+ if(distKm<=r0)return H0; return H0*r0/distKm;}
+function results(s){s=s||state;const J=kineticJ(s.D,s.rho,s.v);
+ const rt=s.target==="ocean"?1000:2500;
+ const Dtc=transientCraterM(s.D,s.rho,s.v,s.angle,rt);
+ return{mass:massKg(s.D,s.rho),J,Mt:megatons(J),hiroshima:J/HIROSHIMA_J,
+  transient:Dtc,final:finalCraterM(Dtc),depth:Dtc/3,Mw:seismicMw(J),
+  fireball:fireballKm(J),airburst:airburstLikely(s.D,s.rho)}}
+function fmtSci(x,unit){if(!isFinite(x))return"∞ "+unit;if(x===0)return"0 "+unit;
+ const e=Math.floor(Math.log10(Math.abs(x)));
+ if(e>=-2&&e<7)return x.toLocaleString("zh-Hant",{maximumSignificantDigits:4})+" "+unit;
+ const m=x/Math.pow(10,e),sup=String(e).replace(/-/g,"⁻").replace(/\d/g,d=>"⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
+ return m.toFixed(2)+"×10"+sup+" "+unit;}
+function fmtLen(m){if(m<1000)return m.toFixed(m<10?1:0)+" m";
+ if(m<100000)return (m/1000).toFixed(2)+" km";return (m/1000).toFixed(0)+" km"}
+const $=id=>document.getElementById(id);
+function ctxOf(id){try{const c=$(id);return c&&c.getContext?c.getContext("2d"):null}catch(e){return null}}
+function render(){const r=results();
+ $("dVal").textContent=fmtLen(state.D);$("rhoVal").textContent=state.rho+" kg/m³";
+ $("vVal").textContent=state.v+" km/s";$("angVal").textContent=state.angle+"°";
+ $("depthVal").textContent=state.oceanDepth+" m";
+ $("rMass").textContent=fmtSci(r.mass,"kg");
+ $("rEnergyJ").textContent=fmtSci(r.J,"J");
+ $("rMt").textContent=fmtSci(r.Mt,"Mt");
+ $("rHiro").textContent=fmtSci(r.hiroshima,"顆");
+ $("rTransient").textContent=fmtLen(r.transient)+"（估計）";
+ $("rFinal").textContent=r.airburst?"可能無坑（空爆）":fmtLen(r.final)+"（估計）";
+ $("rDepth").textContent=fmtLen(r.depth);
+ $("rQuake").textContent="M "+r.Mw.toFixed(1)+"（估計）";
+ $("rFireball").textContent=r.fireball.toFixed(2)+" km";
+ $("airburstNote").textContent=r.airburst
+  ?"⚠️ 此尺寸的石質撞擊體多半在大氣層中解體空爆（能量以衝擊波與熱輻射釋放），隕石坑公式在此不適用——上方坑徑僅為公式外推，請勿當真。"
+  :"此尺寸通常能穿透大氣到達地面形成隕石坑（仍受強度與角度影響，屬粗略判斷）。";
+ const dists=[10,50,100,500,1000,5000];
+ $("tsunamiTable").innerHTML=dists.map(d=>{const h=tsunamiHeightM(d,state.D,state.rho,state.v,state.angle,state.oceanDepth);
+  return "<tr><td>"+d.toLocaleString()+" km</td><td>"+(h>=1?h.toFixed(1)+" m":(h*100).toFixed(1)+" cm")+"（粗估）</td></tr>"}).join("");
+ drawCrater(r);drawTsunami();drawCompare(r);
+}
+function drawCrater(r){const g=ctxOf("crater");if(!g)return;const W=960,H=360;
+ g.clearRect(0,0,W,H);g.fillStyle="#0d0805";g.fillRect(0,0,W,H);
+ g.fillStyle="#ffffff44";for(let i=0;i<60;i++)g.fillRect((i*149)%W,(i*67)%110,2,2);
+ const groundY=150,cx=W/2;
+ const halfW=clamp(90+Math.log10(Math.max(r.final,10))*70,110,400);
+ const depthPx=clamp(halfW*0.45,40,150);
+ // impactor + trail
+ const ang=state.angle*Math.PI/180,ix=cx-Math.cos(ang)*330,iy=groundY-Math.sin(ang)*330;
+ g.strokeStyle="#ffb347";g.lineWidth=3;g.beginPath();g.moveTo(ix- Math.cos(ang)*90,iy-Math.sin(ang)*90);g.lineTo(cx,groundY);g.stroke();g.lineWidth=1;
+ g.fillStyle="#ffd9a0";g.beginPath();g.arc(ix,iy,clamp(4+Math.log10(state.D)*5,6,26),0,7);g.fill();
+ g.fillStyle="#fff2e6";g.font="15px system-ui";g.fillText("撞擊體 D="+fmtLen(state.D)+"，v="+state.v+" km/s，θ="+state.angle+"°",ix-40,Math.max(iy-34,18));
+ // ground with crater bowl
+ g.fillStyle=state.target==="ocean"?"#14486e":"#5e4126";g.beginPath();g.moveTo(0,groundY);
+ g.lineTo(cx-halfW-46,groundY);g.quadraticCurveTo(cx-halfW-14,groundY-26,cx-halfW,groundY-8);
+ g.quadraticCurveTo(cx,groundY+depthPx*1.7,cx+halfW,groundY-8);
+ g.quadraticCurveTo(cx+halfW+14,groundY-26,cx+halfW+46,groundY);
+ g.lineTo(W,groundY);g.lineTo(W,H);g.lineTo(0,H);g.closePath();g.fill();
+ if(state.target==="ocean"){g.fillStyle="#6ee7ff";g.fillText("🌊 海洋撞擊：水牆與海嘯向外擴散（示意）",24,groundY-14)}
+ // ejecta dots
+ g.fillStyle="#ffb347";for(let i=0;i<36;i++){const a=Math.PI*(0.12+0.76*(i%12)/11),rr=halfW*(0.5+((i*37)%50)/40);
+  g.fillRect(cx+Math.cos(a)*rr,groundY-Math.sin(a)*rr*0.55,3,3)}
+ // dimension line
+ g.strokeStyle="#6ee7ff";g.beginPath();g.moveTo(cx-halfW,groundY+depthPx+34);g.lineTo(cx+halfW,groundY+depthPx+34);g.stroke();
+ g.fillStyle="#6ee7ff";g.fillText("最終坑徑 ≈ "+(r.airburst?"（空爆，可能無坑）":fmtLen(r.final)+"（估計）"),cx-90,groundY+depthPx+56);
+}
+function drawTsunami(){const g=ctxOf("tsunami");if(!g)return;const W=640,H=380,m=58;
+ g.clearRect(0,0,W,H);g.fillStyle="#0d0805";g.fillRect(0,0,W,H);
+ const xMin=0,xMax=Math.log10(8000); // 1..8000 km
+ const hs=[];for(let i=0;i<=100;i++){const d=Math.pow(10,xMin+(xMax-xMin)*i/100);
+  hs.push(tsunamiHeightM(d,state.D,state.rho,state.v,state.angle,state.oceanDepth))}
+ const hMax=Math.max(...hs,0.01),yMax=Math.ceil(Math.log10(hMax)),yMin=yMax-6;
+ const X=d=>m+(W-m-16)*(Math.log10(d)-xMin)/(xMax-xMin);
+ const Y=h=>H-44-(H-80)*(Math.log10(Math.max(h,Math.pow(10,yMin)))-yMin)/(yMax-yMin);
+ g.strokeStyle="#4a3520";g.fillStyle="#c9a98c";g.font="13px system-ui";
+ for(const d of [1,10,100,1000]){g.beginPath();g.moveTo(X(d),24);g.lineTo(X(d),H-44);g.stroke();g.fillText(d+" km",X(d)-16,H-24)}
+ for(let e=yMin;e<=yMax;e++){g.beginPath();g.moveTo(m,Y(Math.pow(10,e)));g.lineTo(W-16,Y(Math.pow(10,e)));g.stroke();
+  g.fillText("10"+String(e).replace(/-/g,"⁻")+" m",2,Y(Math.pow(10,e))+4)}
+ g.fillText("深海波高（粗估，對數）vs 距離",m,16);
+ g.strokeStyle="#6ee7ff";g.lineWidth=2.5;g.beginPath();
+ hs.forEach((h,i)=>{const d=Math.pow(10,xMin+(xMax-xMin)*i/100);i===0?g.moveTo(X(d),Y(h)):g.lineTo(X(d),Y(h))});
+ g.stroke();g.lineWidth=1;
+}
+function drawCompare(r){const g=ctxOf("compare");if(!g)return;const W=640,H=380;
+ g.clearRect(0,0,W,H);g.fillStyle="#0d0805";g.fillRect(0,0,W,H);
+ const items=[{name:"目前設定",Mt:r.Mt,color:"#ffb347"}]
+  .concat(EVENTS.map(e=>({name:e.name.split("（")[0],Mt:e.energyMt,color:"#6ee7ff"})))
+  .concat([{name:"廣島原子彈",Mt:0.015,color:"#ff7b7b"}]);
+ const maxLog=9,minLog=-3,bw=(W-90)/items.length;
+ g.font="12px system-ui";
+ items.forEach((it,i)=>{const lg=clamp(Math.log10(Math.max(it.Mt,1e-4)),minLog,maxLog);
+  const h=(H-110)*(lg-minLog)/(maxLog-minLog),x=56+i*bw;
+  g.fillStyle=it.color;g.fillRect(x+6,H-64-h,bw-12,h);
+  g.fillStyle="#fff2e6";g.save();g.translate(x+bw/2,H-52);g.rotate(-0.5);g.textAlign="right";
+  g.fillText(it.name,0,0);g.restore();
+  g.fillText(fmtSci(it.Mt,"Mt"),x+2,H-70-h);});
+ g.fillStyle="#c9a98c";g.fillText("能量（百萬噸 TNT，對數刻度；事件值為約值）",56,22);
+}
+function setParam(k,v){state[k]=v;syncInputs();render();return state[k]}
+function syncInputs(){$("dSlider").value=Math.log10(state.D);$("rhoSlider").value=state.rho;
+ $("vSlider").value=state.v;$("angSlider").value=state.angle;$("targetSel").value=state.target;
+ $("depthSlider").value=state.oceanDepth}
+function applyPreset(id){const e=EVENTS.find(x=>x.id===id);if(!e)return null;
+ Object.assign(state,{D:e.D,rho:e.rho,v:e.v,angle:e.angle,target:e.target,preset:id});
+ document.querySelectorAll(".preset").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+ syncInputs();render();return e}
+const box=$("presets");
+for(const e of EVENTS){const b=document.createElement("button");b.className="preset";b.dataset.id=e.id;
+ b.textContent=e.name;b.addEventListener("click",()=>applyPreset(e.id));box.appendChild(b)}
+$("eventTable").innerHTML=EVENTS.map(e=>"<tr><td>"+e.name+"</td><td>約 "+fmtLen(e.D)+"</td><td>約 "+
+ fmtSci(e.energyMt,"Mt")+"</td><td>"+e.result+"</td></tr>").join("");
+$("dSlider").addEventListener("input",e=>{state.D=Math.pow(10,parseFloat(e.target.value));render()});
+$("rhoSlider").addEventListener("input",e=>{state.rho=parseFloat(e.target.value);render()});
+$("vSlider").addEventListener("input",e=>{state.v=parseFloat(e.target.value);render()});
+$("angSlider").addEventListener("input",e=>{state.angle=parseFloat(e.target.value);render()});
+$("targetSel").addEventListener("change",e=>{state.target=e.target.value;render()});
+$("depthSlider").addEventListener("input",e=>{state.oceanDepth=parseFloat(e.target.value);render()});
+syncInputs();render();
+window.__app={state,EVENTS,massKg,kineticJ,megatons,transientCraterM,finalCraterM,seismicMw,fireballKm,
+ airburstLikely,tsunamiHeightM,results,fmtSci,fmtLen,setParam,applyPreset,render,JOULE_PER_MT};
+</script>
+</body>
+</html>
