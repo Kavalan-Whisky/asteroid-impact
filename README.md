@@ -1,6 +1,6 @@
 # 小行星撞擊效應估算 Asteroid Impact
 
-線上版：https://kavalan-whisky.github.io/asteroid-impact/
+線上版：https://whiskyboss.github.io/asteroid-impact/
 
 單一檔案（`index.html`，無外部相依）的互動教學網站，繁體中文介面。
 
